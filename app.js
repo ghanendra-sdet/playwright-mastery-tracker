@@ -1,6 +1,6 @@
 /* ─────────────────────────────────────────────
-   Playwright Mastery Tracker — app.js v4
-   Dual Tracker: 90-Day Plan + Udemy Course
+   Playwright Mastery Tracker — app.js v5
+   Dual Tracker: Master Plan + Udemy Course
 ───────────────────────────────────────────── */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -9,17 +9,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const STORE_KEY       = 'pw_tracker_v3';
   const UDEMY_STORE_KEY = 'pw_udemy_tracker_v1';
   const CIRC = 2 * Math.PI * 47;   // r=47 → ≈295.31
+  const prefersLight    = window.matchMedia('(prefers-color-scheme: light)');
   let   activeTab       = 'plan';   // 'plan' | 'udemy'
 
   /* ── State ── */
   const S = {
-    completed:   new Set(),
-    notes:       {},
-    dates:       {},
-    theme:       'dark',
-    filter:      'all',
-    query:       '',
-    openModules: new Set([0])
+    completed:     new Set(),
+    notes:         {},
+    dates:         {},
+    theme:         'dark',
+    themeExplicit: false,   // true once the user picks a theme; until then follow the OS
+    filter:        'all',
+    query:         '',
+    openModules:   new Set([0])
   };
 
   /* ── Persist ── */
@@ -27,10 +29,15 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const d = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
       if (Array.isArray(d.completed))   S.completed   = new Set(d.completed);
-      if (d.notes)                      S.notes        = d.notes;
-      if (d.dates)                      S.dates        = d.dates;
-      if (d.theme)                      S.theme        = d.theme;
+      if (isObj(d.notes))               S.notes        = d.notes;
+      if (isObj(d.dates))               S.dates        = d.dates;
       if (Array.isArray(d.openModules)) S.openModules  = new Set(d.openModules);
+      if (d.theme === 'light' || d.theme === 'dark') {
+        S.theme = d.theme;
+        S.themeExplicit = true;
+      } else {
+        S.theme = prefersLight.matches ? 'light' : 'dark';
+      }
     } catch (_) { /* corrupt data — start fresh */ }
   }
 
@@ -39,10 +46,14 @@ document.addEventListener('DOMContentLoaded', () => {
       completed:   [...S.completed],
       notes:       S.notes,
       dates:       S.dates,
-      theme:       S.theme,
+      theme:       S.themeExplicit ? S.theme : undefined,
       openModules: [...S.openModules]
     }));
   }
+
+  /* Typing updates state instantly; the localStorage write is debounced.
+     The unload safety net at the bottom flushes anything still pending. */
+  const saveSoon = debounce(save, 400);
 
   /* ── DOM refs ── */
   const $  = id => document.getElementById(id);
@@ -83,9 +94,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
   themeBtn.addEventListener('click', () => {
     S.theme = S.theme === 'dark' ? 'light' : 'dark';
+    S.themeExplicit = true;
     applyTheme();
     save();
     toast(`Switched to ${S.theme === 'light' ? '☀️ Light' : '🌙 Dark'} mode`);
+  });
+
+  /* Follow OS light/dark changes until the user picks a theme */
+  prefersLight.addEventListener('change', e => {
+    if (S.themeExplicit) return;
+    S.theme = e.matches ? 'light' : 'dark';
+    applyTheme();
   });
 
   /* ──────────────────────────────────────────
@@ -100,17 +119,18 @@ document.addEventListener('DOMContentLoaded', () => {
   function render() {
     modulesEl.innerHTML = '';
     let shown = 0;
-    const q = S.query.toLowerCase().trim();
+    const q      = S.query.toLowerCase().trim();
+    const dayNum = dayQuery(q);
 
     syllabusData.forEach((mod, idx) => {
 
-      /* Filter days */
+      /* Filter days — "12" or "day 12" matches that exact day; other text matches content */
       const filteredDays = mod.days.filter(d => {
-        const hit = !q
-          || d.topic.toLowerCase().includes(q)
-          || d.details.toLowerCase().includes(q)
-          || `day ${d.day}`.includes(q)
-          || mod.moduleName.toLowerCase().includes(q);
+        const hit = !q || (dayNum !== null
+          ? d.day === dayNum
+          : d.topic.toLowerCase().includes(q)
+            || d.details.toLowerCase().includes(q)
+            || mod.moduleName.toLowerCase().includes(q));
         if (!hit) return false;
         if (S.filter === 'todo') return !S.completed.has(d.day);
         if (S.filter === 'done') return  S.completed.has(d.day);
@@ -124,7 +144,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const done    = mod.days.filter(d => S.completed.has(d.day)).length;
       const pct     = Math.round(done / total * 100);
       const allDone = done === total;
-      const isOpen  = S.openModules.has(idx);
+      const isOpen  = q ? true : S.openModules.has(idx);   // show search hits without extra clicks
 
       /* ── Module card ── */
       const card = document.createElement('div');
@@ -242,19 +262,13 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
 
-        /* Date field */
-        row.querySelector('.field-date').addEventListener('blur', e => {
-          const v = e.target.value.trim();
-          v ? (S.dates[day.day] = v) : delete S.dates[day.day];
-          save();
-        });
-
-        /* Notes field */
-        row.querySelector('.field-notes').addEventListener('blur', e => {
-          const v = e.target.value.trim();
-          v ? (S.notes[day.day] = v) : delete S.notes[day.day];
-          save();
-        });
+        /* Date & notes fields — state updates on every keystroke so nothing is lost on refresh */
+        const dateField  = row.querySelector('.field-date');
+        const notesField = row.querySelector('.field-notes');
+        dateField.addEventListener('input', () => { setOrDelete(S.dates, day.day, dateField.value); saveSoon(); });
+        notesField.addEventListener('input', () => { setOrDelete(S.notes, day.day, notesField.value); saveSoon(); });
+        dateField.addEventListener('blur', saveSoon.flush);
+        notesField.addEventListener('blur', saveSoon.flush);
 
         inner.appendChild(row);
       });
@@ -274,20 +288,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (opening) {
           S.openModules.add(idx);
-          body.style.maxHeight = body.scrollHeight + 'px';
+          expandBody(body);
         } else {
           S.openModules.delete(idx);
-          body.style.maxHeight = '0';
+          collapseBody(body);
         }
         save();
       });
 
-      /* Set initial height if this module is open */
-      if (isOpen) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          body.style.maxHeight = body.scrollHeight + 'px';
-        }));
-      }
+      /* Open modules start fully open (no fixed height, so content can never be clipped) */
+      if (isOpen) body.style.maxHeight = 'none';
 
       modulesEl.appendChild(card);
     });
@@ -310,14 +320,15 @@ document.addEventListener('DOMContentLoaded', () => {
     [navAll, navTodo, navDone].forEach(b => b.classList.remove('active'));
     ({ all: navAll, todo: navTodo, done: navDone }[f]).classList.add('active');
     render();
+    renderUdemy();
   }
 
   navAll.addEventListener('click',  () => setFilter('all'));
   navTodo.addEventListener('click', () => setFilter('todo'));
   navDone.addEventListener('click', () => setFilter('done'));
 
-  /* ── Search ── */
-  searchEl.addEventListener('input', e => { S.query = e.target.value; render(); });
+  /* ── Search (applies to both tabs) ── */
+  searchEl.addEventListener('input', e => { S.query = e.target.value; render(); renderUdemy(); });
 
   /* ──────────────────────────────────────────
      CHEAT SHEET DRAWER
@@ -332,10 +343,10 @@ document.addEventListener('DOMContentLoaded', () => {
   /* ──────────────────────────────────────────
      TOAST
   ────────────────────────────────────────── */
-  function toast(msg) {
+  function toast(msg, icon = '✓') {
     const t = document.createElement('div');
     t.className = 'toast';
-    t.innerHTML = `<span class="toast-icon">✓</span><span>${msg}</span>`;
+    t.innerHTML = `<span class="toast-icon">${icon}</span><span>${msg}</span>`;
     toastsEl.appendChild(t);
     setTimeout(() => {
       t.style.transition = 'opacity .3s, transform .3s';
@@ -354,10 +365,59 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/>/g, '&gt;');
   }
 
-  /* ── Helper: debounce ── */
+  /* ── Helper: debounce, with flush() to run a pending call right away ── */
   function debounce(fn, ms) {
-    let t;
-    return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+    let t = null;
+    const run = (...args) => {
+      clearTimeout(t);
+      t = setTimeout(() => { t = null; fn(...args); }, ms);
+    };
+    run.flush = () => {   // only runs if a call is pending, so it never writes stale state
+      if (t === null) return;
+      clearTimeout(t);
+      t = null;
+      fn();
+    };
+    return run;
+  }
+
+  /* ── Helper: local date as YYYY-MM-DD ── */
+  function localDate(d = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  /* ── Helper: store a trimmed value, or remove the key when empty ── */
+  function setOrDelete(obj, key, value) {
+    const v = value.trim();
+    v ? (obj[key] = v) : delete obj[key];
+  }
+
+  /* ── Helper: plain-object check for data read from storage or a backup file ── */
+  function isObj(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  /* ── Helper: "12" or "day 12" → 12, anything else → null ── */
+  function dayQuery(q) {
+    const m = q.match(/^(?:day\s*)?(\d+)$/);
+    return m ? Number(m[1]) : null;
+  }
+
+  /* ── Helpers: accordion open/close ──
+     Animate to the measured height, then remove the limit so content
+     added later (code panels, wrapped text on resize) is never clipped. */
+  function expandBody(body) {
+    body.style.maxHeight = body.scrollHeight + 'px';
+    setTimeout(() => {
+      if (body.style.maxHeight !== '0px') body.style.maxHeight = 'none';
+    }, 450);   // just after the .4s CSS transition
+  }
+
+  function collapseBody(body) {
+    body.style.maxHeight = body.scrollHeight + 'px';   // start from the real height…
+    void body.offsetHeight;                             // …force a reflow…
+    body.style.maxHeight = '0px';                       // …then animate to 0
   }
 
   /* ──────────────────────────────────────────
@@ -367,16 +427,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const videoHeader = $('video-header');
   const videoBody   = $('video-body');
 
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    if (videoCard.classList.contains('open')) {
-      videoBody.style.maxHeight = videoBody.scrollHeight + 'px';
-    }
-  }));
+  if (videoCard.classList.contains('open')) videoBody.style.maxHeight = 'none';
 
   videoHeader.addEventListener('click', () => {
     const opening = !videoCard.classList.contains('open');
     videoCard.classList.toggle('open', opening);
-    videoBody.style.maxHeight = opening ? videoBody.scrollHeight + 'px' : '0';
+    opening ? expandBody(videoBody) : collapseBody(videoBody);
   });
 
   /* ══════════════════════════════════════════
@@ -397,8 +453,8 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const d = JSON.parse(localStorage.getItem(UDEMY_STORE_KEY) || '{}');
       if (Array.isArray(d.completed))   SU.completed   = new Set(d.completed);
-      if (d.notes)                      SU.notes        = d.notes;
-      if (d.codes)                      SU.codes        = d.codes;
+      if (isObj(d.notes))               SU.notes        = d.notes;
+      if (isObj(d.codes))               SU.codes        = d.codes;
       if (Array.isArray(d.openModules)) SU.openModules  = new Set(d.openModules);
     } catch (_) {}
   }
@@ -411,6 +467,8 @@ document.addEventListener('DOMContentLoaded', () => {
       openModules: [...SU.openModules]
     }));
   }
+
+  const saveUdemySoon = debounce(saveUdemy, 400);
 
   /* ── Update sidebar metrics for active tab ── */
   function updateMetrics() {
@@ -447,13 +505,31 @@ document.addEventListener('DOMContentLoaded', () => {
   function renderUdemy() {
     const container = $('udemy-modules');
     container.innerHTML = '';
+    let shown = 0;
+    const q = S.query.toLowerCase().trim();
 
     udemyData.forEach((mod, idx) => {
+
+      /* Filter topics — same search box and All / Remaining / Completed filter as the plan */
+      const filteredTopics = mod.topics.filter(t => {
+        const hit = !q
+          || t.topic.toLowerCase().includes(q)
+          || t.details.toLowerCase().includes(q)
+          || mod.moduleName.toLowerCase().includes(q);
+        if (!hit) return false;
+        if (S.filter === 'todo') return !SU.completed.has(t.id);
+        if (S.filter === 'done') return  SU.completed.has(t.id);
+        return true;
+      });
+
+      if (filteredTopics.length === 0) return;
+      shown += filteredTopics.length;
+
       const total   = mod.topics.length;
       const done    = mod.topics.filter(t => SU.completed.has(t.id)).length;
       const pct     = Math.round(done / total * 100);
       const allDone = done === total;
-      const isOpen  = SU.openModules.has(idx);
+      const isOpen  = q ? true : SU.openModules.has(idx);
 
       const card = document.createElement('div');
       card.className = `module-card${isOpen ? ' expanded' : ''}`;
@@ -500,7 +576,7 @@ document.addEventListener('DOMContentLoaded', () => {
       inner.appendChild(panel);
 
       /* Topic rows */
-      mod.topics.forEach(topic => {
+      filteredTopics.forEach(topic => {
         const isDone     = SU.completed.has(topic.id);
         const savedNote  = SU.notes[topic.id]  || '';
         const savedCode  = SU.codes[topic.id]  || '';
@@ -562,15 +638,10 @@ document.addEventListener('DOMContentLoaded', () => {
           } else if (newDone < total && badge) { badge.remove(); }
         });
 
-        /* Notes field — save on input (debounced) + blur */
+        /* Notes field — state updates on every keystroke, storage write is debounced */
         const notesField = row.querySelector('.field-notes');
-        const saveNote = debounce(() => {
-          const v = notesField.value.trim();
-          v ? (SU.notes[topic.id] = v) : delete SU.notes[topic.id];
-          saveUdemy();
-        }, 600);
-        notesField.addEventListener('input', saveNote);
-        notesField.addEventListener('blur',  saveNote);
+        notesField.addEventListener('input', () => { setOrDelete(SU.notes, topic.id, notesField.value); saveUdemySoon(); });
+        notesField.addEventListener('blur', saveUdemySoon.flush);
 
         /* Code toggle & close */
         const codePanel  = row.querySelector('.code-panel');
@@ -588,23 +659,17 @@ document.addEventListener('DOMContentLoaded', () => {
           codePanel.classList.remove('open');
         });
 
-        /* Code textarea — save on input (debounced 800ms) + blur */
-        function persistCode() {
-          const v = codeArea.value.trim();
-          if (v) {
-            SU.codes[topic.id] = v;
-            codeToggle.classList.add('has-code');
-            codeToggle.innerHTML = `<svg viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>Code ✓`;
-          } else {
-            delete SU.codes[topic.id];
-            codeToggle.classList.remove('has-code');
-            codeToggle.innerHTML = `<svg viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>Code`;
+        /* Code textarea — state updates on every keystroke, storage write is debounced */
+        function updateCode() {
+          setOrDelete(SU.codes, topic.id, codeArea.value);
+          const has = topic.id in SU.codes;
+          if (codeToggle.classList.contains('has-code') !== has) {
+            codeToggle.classList.toggle('has-code', has);
+            codeToggle.innerHTML = `<svg viewBox="0 0 24 24"><path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/></svg>${has ? 'Code ✓' : 'Code'}`;
           }
-          saveUdemy();
         }
-        const debouncedPersistCode = debounce(persistCode, 800);
-        codeArea.addEventListener('input', debouncedPersistCode);
-        codeArea.addEventListener('blur',  persistCode);   // immediate on blur
+        codeArea.addEventListener('input', () => { updateCode(); saveUdemySoon(); });
+        codeArea.addEventListener('blur', saveUdemySoon.flush);
 
         inner.appendChild(row);
       });
@@ -619,19 +684,25 @@ document.addEventListener('DOMContentLoaded', () => {
             e.target.closest('.udemy-actions') || e.target.closest('.code-panel')) return;
         const opening = !card.classList.contains('expanded');
         card.classList.toggle('expanded', opening);
-        body.style.maxHeight = opening ? body.scrollHeight + 'px' : '0';
+        opening ? expandBody(body) : collapseBody(body);
         opening ? SU.openModules.add(idx) : SU.openModules.delete(idx);
         saveUdemy();
       });
 
-      if (isOpen) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          body.style.maxHeight = body.scrollHeight + 'px';
-        }));
-      }
+      /* Rendered while this tab may be hidden (height 0), so never use a measured height here */
+      if (isOpen) body.style.maxHeight = 'none';
 
       container.appendChild(card);
     });
+
+    /* Empty state */
+    if (shown === 0) {
+      container.innerHTML = `
+        <div class="empty">
+          <h3>No topics found</h3>
+          <p>Try a different search term or switch the filter above.</p>
+        </div>`;
+    }
   }
 
   /* ──────────────────────────────────────────
@@ -657,6 +728,75 @@ document.addEventListener('DOMContentLoaded', () => {
   tabUdemy.addEventListener('click', () => switchTab('udemy'));
 
   /* ──────────────────────────────────────────
+     BACKUP — export / import progress
+     Progress lives in this browser's localStorage only; a backup file
+     moves it to another browser or laptop.
+  ────────────────────────────────────────── */
+  const BACKUP_APP = 'playwright-mastery-tracker';
+  const exportBtn  = $('export-btn');
+  const importBtn  = $('import-btn');
+  const importFile = $('import-file');
+
+  exportBtn.addEventListener('click', () => {
+    save();
+    saveUdemy();
+    const backup = {
+      app:        BACKUP_APP,
+      version:    1,
+      exportedAt: new Date().toISOString(),
+      plan:       JSON.parse(localStorage.getItem(STORE_KEY)       || '{}'),
+      udemy:      JSON.parse(localStorage.getItem(UDEMY_STORE_KEY) || '{}')
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href     = URL.createObjectURL(blob);
+    link.download = `playwright-tracker-backup-${localDate()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast('Progress exported — keep the file safe', '⬇');
+  });
+
+  importBtn.addEventListener('click', () => importFile.click());
+
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files[0];
+    importFile.value = '';   // allow importing the same file again later
+    if (!file) return;
+
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (_) {
+      data = null;
+    }
+    if (!isObj(data) || data.app !== BACKUP_APP || !isObj(data.plan) || !isObj(data.udemy)) {
+      toast('Import failed — that file is not a tracker backup', '✕');
+      return;
+    }
+
+    const exported = new Date(data.exportedAt);
+    const when     = isNaN(exported) ? 'an unknown date' : localDate(exported);
+    if (!confirm(`Replace your current progress with the backup from ${when}?`)) return;
+
+    localStorage.setItem(STORE_KEY,       JSON.stringify(data.plan));
+    localStorage.setItem(UDEMY_STORE_KEY, JSON.stringify(data.udemy));
+
+    /* Reset in-memory state, then load the imported data */
+    S.completed   = new Set();  S.notes  = {};  S.dates = {};  S.openModules  = new Set([0]);
+    S.themeExplicit = false;
+    SU.completed  = new Set();  SU.notes = {};  SU.codes = {}; SU.openModules = new Set([0]);
+    load();
+    loadUdemy();
+    applyTheme();
+    updateMetrics();
+    render();
+    renderUdemy();
+    toast('Progress imported', '⬆');
+  });
+
+  /* ──────────────────────────────────────────
      BOOT
   ────────────────────────────────────────── */
   load();
@@ -666,11 +806,19 @@ document.addEventListener('DOMContentLoaded', () => {
   render();
   renderUdemy();
 
-  /* Safety net: flush all pending saves before page unloads
-     (handles hard-refresh, tab close, browser exit)        */
-  window.addEventListener('beforeunload', () => {
-    save();
-    saveUdemy();
+  /* Safety net: write any pending (unsaved) typing before the page goes away
+     (refresh, tab close, browser exit, and mobile tab switches —
+     iOS Safari often skips beforeunload, so pagehide/visibilitychange too).
+     Only pending changes are written, so an older tab can't overwrite
+     progress made in another tab. */
+  function flushAll() {
+    saveSoon.flush();
+    saveUdemySoon.flush();
+  }
+  window.addEventListener('beforeunload', flushAll);
+  window.addEventListener('pagehide',     flushAll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAll();
   });
 });
 

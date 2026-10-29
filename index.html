@@ -342,6 +342,20 @@
       padding-top: 14px;
     }
 
+    /* Backup (export / import) buttons — nav-btn look on a real <button> */
+    .backup {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .backup-btn {
+      width: 100%;
+      background: none;
+      font-family: inherit;
+      text-align: left;
+    }
+
     /* Theme toggle — icon pill */
     .theme-btn {
       width: 100%;
@@ -1580,6 +1594,23 @@
         </a>
       </div>
 
+      <!-- Backup: move progress between browsers / laptops -->
+      <div class="sidebar-foot backup">
+        <button class="nav-btn backup-btn" id="export-btn" type="button">
+          <svg viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" />
+          </svg>
+          Export Progress
+        </button>
+        <button class="nav-btn backup-btn" id="import-btn" type="button">
+          <svg viewBox="0 0 24 24">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+          </svg>
+          Import Progress
+        </button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden />
+      </div>
+
       <!-- Theme Toggle -->
       <div class="sidebar-foot">
         <button class="theme-btn" id="theme-btn">
@@ -1683,7 +1714,7 @@
             <svg viewBox="0 0 24 24">
               <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
             </svg>
-            90&#8209;Day Master Plan
+            Master Plan
           </button>
           <button class="tab-btn udemy" id="tab-udemy">
             <svg viewBox="0 0 24 24">
@@ -1801,7 +1832,7 @@
       </div>
       <div class="cheat-card">
         <div class="cheat-lbl">API Request</div> <code
-          class="cheat-code">const res = await request.get('/api/users')\nawait expect(res).toBeOK()</code>
+          class="cheat-code">const res = await request.get('/api/users')<br>await expect(res).toBeOK()</code>
       </div>
     </div>
   </div>

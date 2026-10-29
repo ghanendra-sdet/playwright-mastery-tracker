@@ -13,10 +13,11 @@ Welcome to your **Playwright Mastery Tracker**! This is a modern, premium, inter
 ## ✨ Features
 
 - **📊 Dual-Metric Progress Tracking**: Live radial indicator reflecting total checked submodules and individual module percentage counts.
-- **🌗 Native Light/Dark Mode**: A beautiful, curated dark-mode first design with theme switching that respects system overrides.
-- **🔍 Full-Text Filter-Search**: Type in topics, keywords, or day counts to instantly query corresponding days.
-- **📝 Personal Learning Notes**: Record custom start dates and comment/memo text inside the dashboard.
-- **💾 LocalStorage Auto-Sync**: Your progress state (checked days, notes, custom dates) is preserved in your browser across reload sessions.
+- **🌗 Native Light/Dark Mode**: Follows your system theme until you pick one with the toggle; your choice is remembered.
+- **🔍 Full-Text Filter-Search**: Search topics and keywords on both tabs; type `12` or `day 12` to jump to exactly that day. The All / Remaining / Completed filters work on both tabs too.
+- **📝 Personal Learning Notes**: Record custom start dates and notes per day, plus notes and code snippets per Udemy topic.
+- **💾 LocalStorage Auto-Save**: Progress, notes and code snippets save as you type and survive refreshes and tab closes.
+- **🔁 Export / Import Progress**: Progress lives in one browser only. Use **Export Progress** to download a backup file and **Import Progress** to load it in another browser or laptop.
 - **📱 Responsive Layout**: Fully optimized layout for mobile devices, laptops, and wide screens.
 - **💡 Built-in Cheat Sheet Drawer**: Access locator code blocks, interaction APIs, and routing/intercept setups with a single click.
 
@@ -48,10 +49,10 @@ Then open the displayed local URL (usually `http://localhost:3000`).
 ```text
 playwright-mastery-tracker/
 │
-├── 📄 index.html      # Responsive Single-Page Application shell
-├── 🎨 styles.css      # Design system, glassmorphism layouts, animations & responsive media
-├── ⚙️  data.js        # Syllabus database containing the 93 days structured by module
-├── ⚙️  app.js         # Core application logic, search filters, metrics, state management
+├── 📄 index.html      # Single-page app shell, including all styles (in its <style> block)
+├── ⚙️  data.js        # Master plan: 94 days across 10 modules
+├── ⚙️  udemy_data.js  # Udemy course: 101 topics across 7 modules
+├── ⚙️  app.js         # App logic: rendering, search & filters, metrics, saving, export/import
 └── 📋 README.md       # Project guide and instructions
 ```
 
