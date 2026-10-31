@@ -704,3 +704,121 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>`;
     }
   }
+
+  /* ──────────────────────────────────────────
+     TAB SWITCHING
+  ────────────────────────────────────────── */
+  const tabPlan = $('tab-plan');
+  const tabUdemy = $('tab-udemy');
+  const panelPlan = $('panel-plan');
+  const panelUdemy = $('panel-udemy');
+
+  function switchTab(tab) {
+    activeTab = tab;
+
+    tabPlan.classList.toggle('active', tab === 'plan');
+    tabUdemy.classList.toggle('active', tab === 'udemy');
+    panelPlan.classList.toggle('active', tab === 'plan');
+    panelUdemy.classList.toggle('active', tab === 'udemy');
+
+    updateMetrics();
+  }
+
+  tabPlan.addEventListener('click', () => switchTab('plan'));
+  tabUdemy.addEventListener('click', () => switchTab('udemy'));
+
+  /* ──────────────────────────────────────────
+     BACKUP — export / import progress
+     Progress lives in this browser's localStorage only; a backup file
+     moves it to another browser or laptop.
+  ────────────────────────────────────────── */
+  const BACKUP_APP = 'playwright-mastery-tracker';
+  const exportBtn = $('export-btn');
+  const importBtn = $('import-btn');
+  const importFile = $('import-file');
+
+  exportBtn.addEventListener('click', () => {
+    save();
+    saveUdemy();
+    const backup = {
+      app: BACKUP_APP,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      plan: JSON.parse(localStorage.getItem(STORE_KEY) || '{}'),
+      udemy: JSON.parse(localStorage.getItem(UDEMY_STORE_KEY) || '{}')
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `playwright-tracker-backup-${localDate()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    toast('Progress exported — keep the file safe', '⬇');
+  });
+
+  importBtn.addEventListener('click', () => importFile.click());
+
+  importFile.addEventListener('change', async () => {
+    const file = importFile.files[0];
+    importFile.value = '';   // allow importing the same file again later
+    if (!file) return;
+
+    let data;
+    try {
+      data = JSON.parse(await file.text());
+    } catch (_) {
+      data = null;
+    }
+    if (!isObj(data) || data.app !== BACKUP_APP || !isObj(data.plan) || !isObj(data.udemy)) {
+      toast('Import failed — that file is not a tracker backup', '✕');
+      return;
+    }
+
+    const exported = new Date(data.exportedAt);
+    const when = isNaN(exported) ? 'an unknown date' : localDate(exported);
+    if (!confirm(`Replace your current progress with the backup from ${when}?`)) return;
+
+    localStorage.setItem(STORE_KEY, JSON.stringify(data.plan));
+    localStorage.setItem(UDEMY_STORE_KEY, JSON.stringify(data.udemy));
+
+    /* Reset in-memory state, then load the imported data */
+    S.completed = new Set(); S.notes = {}; S.dates = {}; S.openModules = new Set([0]);
+    S.themeExplicit = false;
+    SU.completed = new Set(); SU.notes = {}; SU.codes = {}; SU.openModules = new Set([0]);
+    load();
+    loadUdemy();
+    applyTheme();
+    updateMetrics();
+    render();
+    renderUdemy();
+    toast('Progress imported', '⬆');
+  });
+
+  /* ──────────────────────────────────────────
+     BOOT
+  ────────────────────────────────────────── */
+  load();
+  loadUdemy();
+  applyTheme();
+  updateMetrics();
+  render();
+  renderUdemy();
+
+  /* Safety net: write any pending (unsaved) typing before the page goes away
+     (refresh, tab close, browser exit, and mobile tab switches —
+     iOS Safari often skips beforeunload, so pagehide/visibilitychange too).
+     Only pending changes are written, so an older tab can't overwrite
+     progress made in another tab. */
+  function flushAll() {
+    saveSoon.flush();
+    saveUdemySoon.flush();
+  }
+  window.addEventListener('beforeunload', flushAll);
+  window.addEventListener('pagehide', flushAll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAll();
+  });
+});
+
