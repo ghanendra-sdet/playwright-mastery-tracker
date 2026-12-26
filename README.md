@@ -27,6 +27,8 @@ Welcome to your **Playwright Mastery Tracker**! This is a modern, premium, inter
 
 Due to CORS security guidelines, modern browsers prevent direct fetching of page scripts from `file://` protocols. To access the dashboard, run a simple local web server in this directory.
 
+Live version: **[ghanendra-sdet.github.io/playwright-mastery-tracker](https://ghanendra-sdet.github.io/playwright-mastery-tracker/)**. To run it on your own machine:
+
 ### Method 1: Python (Recommended - No installation required on macOS)
 Open your terminal in this workspace folder and run:
 ```bash
